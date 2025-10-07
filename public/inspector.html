@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Inspector Geopoint – Última Tarea</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { --bg:#0b1220; --card:#121a2b; --muted:#8aa0c8; --text:#e6edff; --accent:#4ea1ff; --ok:#3ecf8e; --bad:#ff6b6b; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu; background:var(--bg); color:var(--text); }
+    header { padding:16px 20px; border-bottom:1px solid #1d2942; display:flex; align-items:center; gap:12px; }
+    header h1 { margin:0; font-size:18px; font-weight:600; }
+    .wrap { padding:20px; display:grid; gap:16px; grid-template-columns: 1fr; max-width:1200px; margin:0 auto; }
+    .row { display:grid; gap:16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .card { background:var(--card); border:1px solid #1d2942; border-radius:12px; padding:16px; }
+    .card h2 { margin:0 0 10px 0; font-size:16px; }
+    .meta { color:var(--muted); font-size:12px; }
+    .grid { display:grid; grid-template-columns: 220px 1fr; gap:8px; }
+    .label { color:var(--muted); }
+    .value { white-space:pre-wrap; word-break:break-word; }
+    .controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    button, select { background:#1a2540; color:var(--text); border:1px solid #2b3a60; border-radius:8px; padding:8px 10px; cursor:pointer; }
+    button:hover { border-color:#3b5aa8; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { border-bottom:1px solid #1d2942; padding:8px; text-align:left; }
+    th { color:var(--muted); font-weight:600; }
+    code.json { display:block; background:#0b1120; border:1px solid #1d2942; border-radius:10px; padding:12px; overflow:auto; max-height:360px; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; color:#00131f; background:var(--accent); }
+    .empty { color:var(--muted); font-style:italic; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Inspector Geopoint – Última Tarea Recibida</h1>
+    <span class="meta" id="statusMeta">Sin datos</span>
+  </header>
+
+  <div class="wrap">
+    <div class="controls">
+      <button id="btnRefresh">Refrescar</button>
+      <label><input type="checkbox" id="autoRefresh" /> Auto-refresco (cada 5s)</label>
+      <select id="selectHist"></select>
+      <span class="meta">Historial (hasta 50 últimas)</span>
+    </div>
+
+    <div class="row">
+      <div class="card">
+        <h2>Resumen</h2>
+        <div class="grid" id="resumen">
+          <!-- Se llena por JS -->
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Campos Informativos</h2>
+        <table>
+          <thead><tr><th>Código</th><th>Valor</th></tr></thead>
+          <tbody id="tblCampos"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Payload Completo (JSON)</h2>
+      <code class="json" id="jsonRaw">{}</code>
+    </div>
+  </div>
+
+  <script>
+    const S = (sel) => document.querySelector(sel);
+    const resumenEl = S('#resumen');
+    const tblCamposEl = S('#tblCampos');
+    const jsonRawEl = S('#jsonRaw');
+    const statusMeta = S('#statusMeta');
+    const selectHist = S('#selectHist');
+    const btnRefresh = S('#btnRefresh');
+    const autoRefresh = S('#autoRefresh');
+
+    const camposTop = [
+      ['codigo', 'Código (SF)'],
+      ['titulo', 'Título'],
+      ['nombreCliente', 'Nombre Cliente'],
+      ['telefonoCliente', 'Teléfono Cliente'],
+      ['correoCliente', 'Correo Cliente'],
+      ['dniRUC', 'DNI/RUC'],
+      ['direccion', 'Dirección'],
+      ['distrito', 'Distrito'],
+      ['distritoUbigeo', 'Ubigeo'],
+      ['latitud', 'Latitud'],
+      ['longitud', 'Longitud'],
+      ['fecha', 'Fecha'],
+      ['hora', 'Hora'],
+      ['idProceso', 'Id Proceso'],
+      ['idGestor', 'Id Gestor'],
+      ['idEquipo', 'Id Equipo'],
+      ['cantidad', 'Cantidad'],
+      ['notas', 'Notas'],
+      ['suppliedName', 'Supplied Name'],
+      ['suppliedPhone', 'Supplied Phone']
+    ];
+
+    async function fetchJSON(url) {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (r.status === 204) return null;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }
+
+    function renderResumen(body) {
+      resumenEl.innerHTML = '';
+      if (!body) {
+        resumenEl.innerHTML = '<div class="empty">No hay datos de tarea recibida.</div>';
+        return;
+      }
+      for (const [key, label] of camposTop) {
+        const elLabel = document.createElement('div');
+        const elValue = document.createElement('div');
+        elLabel.className = 'label';
+        elValue.className = 'value';
+        elLabel.textContent = label;
+        let val = body[key];
+        if (val === undefined || val === null || val === '') val = '—';
+        elValue.textContent = String(val);
+        resumenEl.appendChild(elLabel);
+        resumenEl.appendChild(elValue);
+      }
+    }
+
+    function renderCamposInformativos(body) {
+      tblCamposEl.innerHTML = '';
+      const lista = (body && Array.isArray(body.camposInformativos)) ? body.camposInformativos : [];
+      if (lista.length === 0) {
+        tblCamposEl.innerHTML = '<tr><td colspan="2" class="empty">Sin campos informativos</td></tr>';
+        return;
+      }
+      for (const item of lista) {
+        const tr = document.createElement('tr');
+        const tdC = document.createElement('td');
+        const tdV = document.createElement('td');
+        tdC.textContent = item.codigo ?? '—';
+        tdV.textContent = (item.valor === undefined || item.valor === null || item.valor === '') ? '—' : String(item.valor);
+        tr.appendChild(tdC);
+        tr.appendChild(tdV);
+        tblCamposEl.appendChild(tr);
+      }
+    }
+
+    function renderJSON(raw) {
+      jsonRawEl.textContent = JSON.stringify(raw ?? {}, null, 2);
+    }
+
+    async function loadUltima() {
+      try {
+        const data = await fetchJSON('/tareas/ultima');
+        if (!data) {
+          statusMeta.textContent = 'Sin datos';
+          renderResumen(null);
+          renderCamposInformativos(null);
+          renderJSON(null);
+          return;
+        }
+        const when = new Date(data.timestamp);
+        statusMeta.innerHTML = `Última recepción: <span class="badge">${when.toLocaleString()}</span>`;
+        renderResumen(data.body);
+        renderCamposInformativos(data.body);
+        renderJSON(data.body);
+      } catch (e) {
+        statusMeta.textContent = 'Error cargando última tarea: ' + e.message;
+      }
+    }
+
+    async function loadHistorialList() {
+      try {
+        const hist = await fetchJSON('/tareas/historial') || [];
+        selectHist.innerHTML = '';
+        if (hist.length === 0) {
+          const opt = document.createElement('option');
+          opt.text = 'Sin historial';
+          selectHist.add(opt);
+          return;
+        }
+        hist.forEach((item, idx) => {
+          const when = new Date(item.timestamp).toLocaleString();
+          const opt = document.createElement('option');
+          opt.value = idx;
+          opt.text = `${idx + 1}. ${when}`;
+          selectHist.add(opt);
+        });
+        // Al seleccionar, renderiza ese item
+        selectHist.onchange = () => {
+          const idx = parseInt(selectHist.value, 10);
+          const item = hist[idx];
+          if (item) {
+            const when = new Date(item.timestamp);
+            statusMeta.innerHTML = `Mostrando histórico: <span class="badge">${when.toLocaleString()}</span>`;
+            renderResumen(item.body);
+            renderCamposInformativos(item.body);
+            renderJSON(item.body);
+          }
+        };
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    btnRefresh.onclick = async () => {
+      await loadHistorialList();
+      await loadUltima();
+    };
+
+    let timer = null;
+    autoRefresh.onchange = () => {
+      if (autoRefresh.checked) {
+        timer = setInterval(loadUltima, 5000);
+      } else if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    // Primera carga
+    (async function init() {
+      await loadHistorialList();
+      await loadUltima();
+    })();
+  </script>
+</body>
+</html>
